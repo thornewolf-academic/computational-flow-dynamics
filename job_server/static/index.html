@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CFD Benchmark Job Server</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+          },
+          keyframes: {
+            shimmer: {
+              '0%': { transform: 'translateX(-100%)' },
+              '100%': { transform: 'translateX(100%)' },
+            },
+          },
+          animation: {
+            shimmer: 'shimmer 1.8s infinite linear',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-sky-500/30">
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-semibold tracking-tight text-white">CFD Optimization Job Server</h1>
+          <p class="text-xs text-slate-400" id="header-db-info">SQLite WAL Queue • Fortran &amp; Python Benchmarks</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="sse-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+          <span id="sse-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="sse-label">Connecting...</span>
+        </span>
+        <span id="worker-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800/80 text-slate-300 border border-slate-700">
+          Worker: --
+        </span>
+        <button id="toggle-submit-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-sky-600 hover:bg-sky-500 text-white transition shadow-sm shadow-sky-600/20">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+          </svg>
+          Submit Job
+        </button>
+        <button id="refresh-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          Refresh
+        </button>
+        <button id="clear-queue-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 transition">
+          Clear Queue
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <!-- Toast Banner -->
+    <div id="toast-area" class="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none"></div>
+
+    <!-- Top KPI Cards -->
+    <section class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Total Jobs</div>
+        <div class="mt-1 text-2xl font-bold text-white tabular-nums" id="kpi-total">0</div>
+        <div class="mt-0.5 text-[11px] text-slate-500" id="kpi-cancelled-sub">0 cancelled</div>
+      </div>
+
+      <div class="rounded-xl bg-slate-900/90 border border-sky-900/60 p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-sky-400 font-medium flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span> Running
+        </div>
+        <div class="mt-1 text-2xl font-bold text-sky-300 tabular-nums" id="kpi-running">0</div>
+        <div class="mt-0.5 text-[11px] text-slate-500" id="kpi-concurrency-sub">concurrency=1</div>
+      </div>
+
+      <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Queued</div>
+        <div class="mt-1 text-2xl font-bold text-slate-200 tabular-nums" id="kpi-queued">0</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">waiting in FIFO</div>
+      </div>
+
+      <div class="rounded-xl bg-slate-900/90 border border-emerald-900/60 p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-emerald-400 font-medium">Completed</div>
+        <div class="mt-1 text-2xl font-bold text-emerald-300 tabular-nums" id="kpi-completed">0</div>
+        <div class="mt-0.5 text-[11px] text-slate-500" id="kpi-pass-rate">--</div>
+      </div>
+
+      <div class="rounded-xl bg-slate-900/90 border border-rose-900/50 p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-rose-400 font-medium">Failed</div>
+        <div class="mt-1 text-2xl font-bold text-rose-300 tabular-nums" id="kpi-failed">0</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">click row for stderr</div>
+      </div>
+
+      <div class="rounded-xl bg-gradient-to-br from-indigo-950/70 to-slate-900 border border-indigo-800/50 p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-indigo-300 font-medium">Best Fortran Speedup</div>
+        <div class="mt-1 text-2xl font-bold text-indigo-200 tabular-nums" id="kpi-best-fortran">--</div>
+        <div class="mt-0.5 text-[11px] text-indigo-300/70 truncate" id="kpi-best-fortran-label">No completed jobs</div>
+      </div>
+
+      <div class="rounded-xl bg-gradient-to-br from-emerald-950/60 to-slate-900 border border-emerald-800/50 p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-emerald-300 font-medium">Best Python Speedup</div>
+        <div class="mt-1 text-2xl font-bold text-emerald-200 tabular-nums" id="kpi-best-python">--</div>
+        <div class="mt-0.5 text-[11px] text-emerald-300/70 truncate" id="kpi-best-python-label">No completed jobs</div>
+      </div>
+    </section>
+
+    <!-- Overall Queue Progress Bar -->
+    <section class="rounded-xl bg-slate-900/90 border border-slate-800 p-4">
+      <div class="flex items-center justify-between text-xs mb-2">
+        <span class="font-medium text-slate-300">Overall Queue Progress</span>
+        <span class="font-mono text-slate-300 tabular-nums" id="overall-progress-text">0.0% (0 / 0 finished)</span>
+      </div>
+      <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+        <div id="overall-progress-bar" class="h-full bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+      </div>
+    </section>
+
+    <!-- Live Active Job Banner -->
+    <section id="active-job-section" class="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+      <div id="active-job-idle" class="flex items-center justify-between text-xs text-slate-400">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-slate-600"></span>
+          <span>No job currently executing. Enqueue a benchmark batch or submit a single job to begin.</span>
+        </div>
+        <span class="font-mono text-slate-500" id="idle-clock"></span>
+      </div>
+      <div id="active-job-list" class="hidden space-y-3"></div>
+    </section>
+
+    <!-- Quick Job Submission Panel (Collapsible) -->
+    <section id="submit-panel" class="hidden rounded-xl border border-sky-800/60 bg-slate-900/95 p-5 shadow-xl shadow-black/30">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-sm font-semibold text-white">Quick Job Submission</h2>
+          <p class="text-xs text-slate-400">Enqueue any compiled binary (e.g. <code class="text-sky-300">./build/...</code>) or <code class="text-sky-300">uv run --no-sync python ...</code> command.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" data-preset="uv" class="preset-btn px-2.5 py-1 rounded-md text-xs bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700">Preset: uv Python Probe</button>
+          <button type="button" data-preset="shell" class="preset-btn px-2.5 py-1 rounded-md text-xs bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700">Preset: Shell Progress Demo</button>
+          <button type="button" id="close-submit-btn" class="text-slate-400 hover:text-white p-1">&times;</button>
+        </div>
+      </div>
+
+      <form id="submit-job-form" class="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div class="md:col-span-3">
+          <label class="block text-xs text-slate-400 mb-1">Label *</label>
+          <input name="label" required placeholder="P_custom_probe" class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:border-sky-500 focus:outline-none" />
+        </div>
+        <div class="md:col-span-3">
+          <label class="block text-xs text-slate-400 mb-1">Suite</label>
+          <input name="suite" value="custom" class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:border-sky-500 focus:outline-none" />
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-xs text-slate-400 mb-1">Language</label>
+          <select name="language" class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:border-sky-500 focus:outline-none">
+            <option value="python">python</option>
+            <option value="fortran">fortran</option>
+          </select>
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-xs text-slate-400 mb-1">Phase</label>
+          <select name="phase" class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:border-sky-500 focus:outline-none">
+            <option value="standard">standard</option>
+            <option value="numerical">numerical</option>
+            <option value="reference">reference</option>
+          </select>
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-xs text-slate-400 mb-1">Workdir (optional)</label>
+          <input name="workdir" placeholder="default repo root" class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:border-sky-500 focus:outline-none" />
+        </div>
+
+        <div class="md:col-span-12">
+          <label class="block text-xs text-slate-400 mb-1">Command (JSON argv array OR whitespace/quoted shell tokens) *</label>
+          <input name="command" required placeholder='["uv", "run", "--no-sync", "python", "-c", "print(123)"]' class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 font-mono text-xs text-sky-200 focus:border-sky-500 focus:outline-none" />
+        </div>
+
+        <div class="md:col-span-6">
+          <label class="block text-xs text-slate-400 mb-1">Flags JSON</label>
+          <input name="flags" value="{}" class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 font-mono text-xs text-slate-200 focus:border-sky-500 focus:outline-none" />
+        </div>
+        <div class="md:col-span-6">
+          <label class="block text-xs text-slate-400 mb-1">Extra Env JSON</label>
+          <input name="env" value="{}" class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 font-mono text-xs text-slate-200 focus:border-sky-500 focus:outline-none" />
+        </div>
+
+        <div class="md:col-span-12 flex items-center justify-between pt-1">
+          <span id="submit-error" class="text-xs text-rose-400"></span>
+          <button type="submit" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white transition">Enqueue Job</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Language x Phase Summary Cards -->
+    <section id="summary-groups-section" class="hidden">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Phase Performance Summary</h2>
+      </div>
+      <div id="summary-groups-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3"></div>
+    </section>
+
+    <!-- Filter Bar -->
+    <section class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Language Filter Pills -->
+        <div class="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800" id="lang-filter-group">
+          <button type="button" data-lang="" class="filter-lang px-2.5 py-1 rounded-md text-xs font-medium bg-sky-600 text-white">All Lang</button>
+          <button type="button" data-lang="fortran" class="filter-lang px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white">Fortran</button>
+          <button type="button" data-lang="python" class="filter-lang px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white">Python</button>
+        </div>
+
+        <!-- Phase Filter Pills -->
+        <div class="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800" id="phase-filter-group">
+          <button type="button" data-phase="" class="filter-phase px-2.5 py-1 rounded-md text-xs font-medium bg-sky-600 text-white">All Phases</button>
+          <button type="button" data-phase="reference" class="filter-phase px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white">Reference</button>
+          <button type="button" data-phase="standard" class="filter-phase px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white">Standard</button>
+          <button type="button" data-phase="numerical" class="filter-phase px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white">Numerical</button>
+        </div>
+
+        <select id="status-filter" class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 focus:border-sky-500 focus:outline-none">
+          <option value="">Status: All</option>
+          <option value="running">Running</option>
+          <option value="queued">Queued</option>
+          <option value="completed">Completed</option>
+          <option value="failed">Failed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+
+        <select id="suite-filter" class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 focus:border-sky-500 focus:outline-none">
+          <option value="">Suite: All</option>
+        </select>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
+        <div class="relative flex-1 sm:w-60">
+          <input id="search-input" type="text" placeholder="Search label, suite, flags..." class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 placeholder-slate-500 focus:border-sky-500 focus:outline-none" />
+          <svg class="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+        </div>
+        <select id="sort-select" class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 focus:border-sky-500 focus:outline-none">
+          <option value="id_asc">Sort: Queue Order ↑</option>
+          <option value="id_desc">Sort: Newest ↓</option>
+          <option value="median_asc">Sort: Fastest Median ↑</option>
+          <option value="speedup_desc">Sort: Best Speedup ↓</option>
+          <option value="err_asc">Sort: Lowest Jacobi Err ↑</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Job Queue & Performance Results Table -->
+    <section class="rounded-xl bg-slate-900/90 border border-slate-800 overflow-hidden shadow-lg shadow-black/20">
+      <div class="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between text-xs text-slate-400">
+        <span id="table-count-label">Showing 0 jobs</span>
+        <span>Click any row to inspect stdout, stderr &amp; full metrics JSON</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 bg-slate-950/70 text-[11px] uppercase tracking-wider text-slate-400">
+              <th class="py-2.5 px-3 font-medium">Label</th>
+              <th class="py-2.5 px-3 font-medium">Suite</th>
+              <th class="py-2.5 px-3 font-medium">Flags</th>
+              <th class="py-2.5 px-3 font-medium">Status</th>
+              <th class="py-2.5 px-3 font-medium min-w-[155px]">Progress</th>
+              <th class="py-2.5 px-3 font-medium text-right">Median Time</th>
+              <th class="py-2.5 px-3 font-medium text-right">s / step</th>
+              <th class="py-2.5 px-3 font-medium text-right">Speedup</th>
+              <th class="py-2.5 px-3 font-medium text-right">Psi Iters</th>
+              <th class="py-2.5 px-3 font-medium text-right">Err (Jacobi / Exact)</th>
+              <th class="py-2.5 px-3 font-medium text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="jobs-tbody" class="divide-y divide-slate-800/70 text-xs">
+            <tr>
+              <td colspan="11" class="py-10 text-center text-slate-500">No jobs enqueued yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Job Inspection Slide-over Drawer -->
+  <div id="inspect-backdrop" class="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm hidden" aria-hidden="true"></div>
+  <aside id="inspect-drawer" class="fixed top-0 right-0 z-50 h-full w-full max-w-2xl bg-slate-950 border-l border-slate-800 shadow-2xl transform translate-x-full transition-transform duration-200 flex flex-col">
+    <div class="px-5 py-4 border-b border-slate-800 flex items-start justify-between gap-3 bg-slate-900/80">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="font-mono text-xs text-slate-500" id="drawer-job-id">#0</span>
+          <h3 class="text-base font-semibold text-white truncate" id="drawer-job-label">Job Details</h3>
+          <span id="drawer-status-pill"></span>
+        </div>
+        <p class="text-xs text-slate-400 mt-0.5" id="drawer-subtitle">--</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <div id="drawer-actions" class="flex items-center gap-1.5"></div>
+        <button id="close-drawer-btn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition" title="Close (Esc)">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-5 space-y-5 text-xs" id="drawer-body">
+      <!-- Populated dynamically -->
+    </div>
+  </aside>
+
+  <script>
+    (() => {
+      const state = {
+        jobs: [],
+        jobsMap: new Map(),
+        summary: null,
+        health: null,
+        filters: { language: '', phase: '', status: '', suite: '', search: '', sort: 'id_asc' },
+        inspectedJobId: null,
+        sseConnected: false,
+        pollTimer: null,
+        refreshDebounce: null,
+      };
+
+      // --- Utilities ---
+      const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+
+      const fmtSeconds = (val) => {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return '—';
+        const n = Number(val);
+        if (n === 0) return '0.000 s';
+        if (n < 0.01) return `${(n * 1000).toFixed(3)} ms`;
+        if (n < 1.0) return `${(n * 1000).toFixed(1)} ms`;
+        return `${n.toFixed(4)} s`;
+      };
+
+      const fmtStepSec = (val) => {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return '—';
+        const n = Number(val);
+        if (n < 1.0) return `${(n * 1000).toFixed(2)} ms`;
+        return `${n.toFixed(4)} s`;
+      };
+
+      const fmtSci = (val) => {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return '—';
+        const n = Number(val);
+        if (n === 0) return '0.00e+0';
+        return n.toExponential(2);
+      };
+
+      const fmtSpeedup = (val) => {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return '—';
+        return `${Number(val).toFixed(2)}x`;
+      };
+
+      const fmtElapsedSince = (isoStr) => {
+        if (!isoStr) return '0.0s';
+        const ms = Math.max(0, Date.now() - Date.parse(isoStr));
+        const sec = ms / 1000;
+        if (sec < 60) return `${sec.toFixed(1)}s`;
+        const m = Math.floor(sec / 60);
+        const s = (sec % 60).toFixed(1).padStart(4, '0');
+        return `${m}m ${s}s`;
+      };
+
+      const statusBadgeHtml = (status) => {
+        const cfg = {
+          queued: 'bg-slate-800 text-slate-300 border-slate-700',
+          running: 'bg-sky-950/80 text-sky-300 border-sky-700/70',
+          completed: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/70',
+          failed: 'bg-rose-950/80 text-rose-300 border-rose-700/70',
+          cancelled: 'bg-amber-950/80 text-amber-300 border-amber-700/70',
+        }[status] || 'bg-slate-800 text-slate-300 border-slate-700';
+
+        const dot = status === 'running'
+          ? '<span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-sky-400"></span></span>'
+          : '';
+
+        return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${cfg}">${dot}${esc(status)}</span>`;
+      };
+
+      const langBadgeHtml = (lang) => {
+        const isF = (lang || '').toLowerCase() === 'fortran';
+        const cls = isF
+          ? 'bg-indigo-950/80 text-indigo-300 border-indigo-800/60'
+          : 'bg-teal-950/80 text-teal-300 border-teal-800/60';
+        return `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide border ${cls}">${esc(lang)}</span>`;
+      };
+
+      const phaseBadgeHtml = (phase) => {
+        const cls = {
+          reference: 'bg-purple-950/70 text-purple-300 border-purple-800/50',
+          standard: 'bg-slate-800/80 text-slate-300 border-slate-700',
+          numerical: 'bg-amber-950/70 text-amber-300 border-amber-800/50',
+        }[(phase || '').toLowerCase()] || 'bg-slate-800 text-slate-300 border-slate-700';
+        return `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium border ${cls}">${esc(phase)}</span>`;
+      };
+
+      const flagsHtml = (flags) => {
+        if (!flags || typeof flags !== 'object') return '<span class="text-slate-600">—</span>';
+        const entries = Object.entries(flags);
+        if (!entries.length) return '<span class="text-slate-600">—</span>';
+        return `<div class="flex flex-wrap gap-1">${entries.map(([k, v]) => {
+          const isOn = v === true || v === 1 || (typeof v === 'string' && !['0', 'false', 'none', 'off', ''].includes(v.toLowerCase()));
+          const cls = isOn
+            ? 'bg-sky-950/80 text-sky-300 border-sky-800/70'
+            : 'bg-slate-900 text-slate-500 border-slate-800';
+          return `<span class="px-1.5 py-0.5 rounded font-mono text-[10px] border ${cls}">${esc(k)}=${esc(v)}</span>`;
+        }).join('')}</div>`;
+      };
+
+      const showToast = (msg, tone = 'info') => {
+        const tones = {
+          info: 'bg-slate-800 border-slate-700 text-slate-100',
+          success: 'bg-emerald-950 border-emerald-700 text-emerald-200',
+          error: 'bg-rose-950 border-rose-700 text-rose-200',
+        };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto px-3.5 py-2 rounded-lg border text-xs shadow-lg transition-opacity duration-300 ${tones[tone] || tones.info}`;
+        el.textContent = msg;
+        document.getElementById('toast-area').appendChild(el);
+        setTimeout(() => { el.classList.add('opacity-0'); setTimeout(() => el.remove(), 320); }, 3200);
+      };
+
+      // --- API Helpers ---
+      async function apiFetch(url, opts = {}) {
+        const res = await fetch(url, opts);
+        if (!res.ok) {
+          let detail = `${res.status} ${res.statusText}`;
+          try { const j = await res.json(); if (j.detail) detail = j.detail; } catch (_) {}
+          throw new Error(detail);
+        }
+        return res.json();
+      }
+
+      async function fetchAll() {
+        try {
+          const [health, jobsResp, summary] = await Promise.all([
+            apiFetch('/api/health'),
+            apiFetch('/api/jobs?include_logs=false'),
+            apiFetch('/api/summary'),
+          ]);
+          state.health = health;
+          state.jobs = jobsResp.jobs || [];
+          state.jobsMap = new Map(state.jobs.map((j) => [j.id, j]));
+          state.summary = summary;
+          renderAll();
+          if (state.inspectedJobId !== null) {
+            refreshInspectedJob(state.inspectedJobId);
+          }
+        } catch (err) {
+          console.error('Failed to sync state:', err);
+        }
+      }
+
+      function scheduleSummarySync() {
+        if (state.refreshDebounce) clearTimeout(state.refreshDebounce);
+        state.refreshDebounce = setTimeout(() => fetchAll(), 180);
+      }
+
+      function upsertJobInPlace(job) {
+        if (!job || !job.id) return;
+        const existing = state.jobsMap.get(job.id);
+        const merged = existing ? { ...existing, ...job } : job;
+        state.jobsMap.set(job.id, merged);
+        state.jobs = Array.from(state.jobsMap.values()).sort((a, b) => a.id - b.id);
+      }
+
+      // --- Rendering ---
+      function renderAll() {
+        renderHeader();
+        renderKPIs();
+        renderActiveJobs();
+        renderSummaryGroups();
+        renderSuiteOptions();
+        renderTable();
+      }
+
+      function renderHeader() {
+        if (!state.health) return;
+        const dbEl = document.getElementById('header-db-info');
+        dbEl.textContent = `DB: ${state.health.db_path}`;
+        const wBadge = document.getElementById('worker-badge');
+        wBadge.textContent = state.health.worker_running
+          ? `Worker Active • concurrency=${state.health.concurrency}`
+          : 'Worker Stopped';
+        document.getElementById('kpi-concurrency-sub').textContent = `concurrency=${state.health.concurrency}`;
+      }
+
+      function computeCountsAndProgress() {
+        const counts = { total: state.jobs.length, queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0 };
+        let acc = 0;
+        for (const j of state.jobs) {
+          if (counts[j.status] !== undefined) counts[j.status]++;
+          if (j.status === 'completed' || j.status === 'failed' || j.status === 'cancelled') acc += 100;
+          else if (j.status === 'running') acc += Math.max(0, Math.min(100, Number(j.progress || 0)));
+        }
+        const pct = counts.total ? (acc / counts.total) : 0;
+        return { counts, pct };
+      }
+
+      function renderKPIs() {
+        const { counts, pct } = computeCountsAndProgress();
+        document.getElementById('kpi-total').textContent = counts.total;
+        document.getElementById('kpi-running').textContent = counts.running;
+        document.getElementById('kpi-queued').textContent = counts.queued;
+        document.getElementById('kpi-completed').textContent = counts.completed;
+        document.getElementById('kpi-failed').textContent = counts.failed;
+        document.getElementById('kpi-cancelled-sub').textContent = `${counts.cancelled} cancelled`;
+
+        const finished = counts.completed + counts.failed + counts.cancelled;
+        document.getElementById('kpi-pass-rate').textContent = finished > 0
+          ? `${((100 * counts.completed) / finished).toFixed(0)}% pass rate`
+          : '0 finished';
+
+        document.getElementById('overall-progress-bar').style.width = `${pct.toFixed(2)}%`;
+        document.getElementById('overall-progress-text').textContent =
+          `${pct.toFixed(1)}% (${finished} / ${counts.total} finished)`;
+
+        const bestLang = (state.summary && state.summary.best_by_language) || {};
+        const bf = bestLang.fortran;
+        const bp = bestLang.python;
+
+        if (bf) {
+          document.getElementById('kpi-best-fortran').textContent =
+            bf.speedup_vs_language_baseline ? fmtSpeedup(bf.speedup_vs_language_baseline) : fmtSeconds(bf.time_seconds);
+          document.getElementById('kpi-best-fortran-label').textContent =
+            `${bf.label} (${fmtSeconds(bf.time_seconds)})`;
+        } else {
+          document.getElementById('kpi-best-fortran').textContent = '—';
+          document.getElementById('kpi-best-fortran-label').textContent = 'No completed jobs';
+        }
+
+        if (bp) {
+          document.getElementById('kpi-best-python').textContent =
+            bp.speedup_vs_language_baseline ? fmtSpeedup(bp.speedup_vs_language_baseline) : fmtSeconds(bp.time_seconds);
+          document.getElementById('kpi-best-python-label').textContent =
+            `${bp.label} (${fmtSeconds(bp.time_seconds)})`;
+        } else {
+          document.getElementById('kpi-best-python').textContent = '—';
+          document.getElementById('kpi-best-python-label').textContent = 'No completed jobs';
+        }
+      }
+
+      function renderActiveJobs() {
+        const running = state.jobs.filter((j) => j.status === 'running');
+        const idleEl = document.getElementById('active-job-idle');
+        const listEl = document.getElementById('active-job-list');
+        const sectionEl = document.getElementById('active-job-section');
+
+        if (!running.length) {
+          idleEl.classList.remove('hidden');
+          listEl.classList.add('hidden');
+          sectionEl.classList.remove('border-sky-600/60', 'bg-sky-950/20');
+          sectionEl.classList.add('border-slate-800', 'bg-slate-900/70');
+          return;
+        }
+
+        idleEl.classList.add('hidden');
+        listEl.classList.remove('hidden');
+        sectionEl.classList.add('border-sky-600/60', 'bg-sky-950/20');
+        sectionEl.classList.remove('border-slate-800', 'bg-slate-900/70');
+
+        listEl.innerHTML = running.map((j) => {
+          const pct = Math.max(0, Math.min(100, Number(j.progress || 0)));
+          return `
+            <div class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="relative flex h-2.5 w-2.5">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
+                    <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-sky-400"></span>
+                  </span>
+                  <span class="text-xs font-mono text-slate-400">#${j.id}</span>
+                  <span class="text-sm font-semibold text-white">${esc(j.label)}</span>
+                  ${langBadgeHtml(j.language)}
+                  ${phaseBadgeHtml(j.phase)}
+                  <span class="text-xs text-slate-400">${esc(j.suite)}</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-xs text-sky-300 bg-sky-950/80 border border-sky-800/60 px-2 py-0.5 rounded-md tabular-nums" data-live-elapsed="${esc(j.started_at || '')}">
+                    ${fmtElapsedSince(j.started_at)}
+                  </span>
+                  <button type="button" data-action="inspect" data-id="${j.id}" class="px-2.5 py-1 rounded-md text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Inspect</button>
+                  <button type="button" data-action="cancel" data-id="${j.id}" class="px-2.5 py-1 rounded-md text-xs bg-rose-600/90 hover:bg-rose-500 text-white font-medium">Cancel</button>
+                </div>
+              </div>
+              <div class="relative w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-400 rounded-full transition-all duration-300 relative overflow-hidden" style="width: ${pct.toFixed(2)}%">
+                  <div class="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent animate-shimmer"></div>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="font-mono text-sky-200 truncate">${esc(j.progress_detail || 'Running...')}</span>
+                <span class="font-mono font-semibold text-sky-300 tabular-nums">${pct.toFixed(1)}%</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderSummaryGroups() {
+        const sec = document.getElementById('summary-groups-section');
+        const grid = document.getElementById('summary-groups-grid');
+        const groups = (state.summary && state.summary.groups) || [];
+        if (!groups.length) {
+          sec.classList.add('hidden');
+          return;
+        }
+        sec.classList.remove('hidden');
+        grid.innerHTML = groups.map((g) => `
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                ${langBadgeHtml(g.language)}
+                ${phaseBadgeHtml(g.phase)}
+              </div>
+              <span class="font-mono text-[11px] text-slate-400">${g.counts.completed}/${g.counts.total} done</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-[11px]">
+              <div>
+                <div class="text-slate-500">Phase Baseline</div>
+                <div class="text-slate-200 font-medium truncate" title="${esc(g.baseline_label || '')}">${esc(g.baseline_label || '—')}</div>
+                <div class="font-mono text-slate-400">${fmtSeconds(g.baseline_seconds)}</div>
+              </div>
+              <div>
+                <div class="text-slate-500">Fastest Config</div>
+                <div class="text-emerald-300 font-medium truncate" title="${esc(g.best_label || '')}">${esc(g.best_label || '—')}</div>
+                <div class="font-mono text-emerald-400">${fmtSeconds(g.best_seconds)}</div>
+              </div>
+            </div>
+            <div class="pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
+              <span class="text-slate-400">vs Phase: <strong class="font-mono text-sky-300">${fmtSpeedup(g.best_speedup_vs_phase_baseline)}</strong></span>
+              <span class="text-slate-400">vs Lang: <strong class="font-mono text-emerald-300">${fmtSpeedup(g.best_speedup_vs_language_baseline)}</strong></span>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      function renderSuiteOptions() {
+        const sel = document.getElementById('suite-filter');
+        const suites = Array.from(new Set(state.jobs.map((j) => j.suite))).sort();
+        const prev = state.filters.suite;
+        sel.innerHTML = '<option value="">Suite: All</option>' +
+          suites.map((s) => `<option value="${esc(s)}" ${s === prev ? 'selected' : ''}>Suite: ${esc(s)}</option>`).join('');
+      }
+
+      function getFilteredSortedJobs() {
+        const f = state.filters;
+        const q = (f.search || '').trim().toLowerCase();
+        const metricsById = (state.summary && state.summary.jobs_by_id) || {};
+
+        let list = state.jobs.filter((j) => {
+          if (f.language && (j.language || '').toLowerCase() !== f.language) return false;
+          if (f.phase && (j.phase || '').toLowerCase() !== f.phase) return false;
+          if (f.status && j.status !== f.status) return false;
+          if (f.suite && j.suite !== f.suite) return false;
+          if (q) {
+            const hay = `${j.label} ${j.suite} ${j.flags_json || ''} ${j.command_json || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        const getTime = (j) => (j.median_seconds ?? j.elapsed_seconds ?? Infinity);
+        const getSpeedup = (j) => {
+          const m = metricsById[String(j.id)];
+          return m && m.speedup_vs_language_baseline != null ? m.speedup_vs_language_baseline : -1;
+        };
+        const getErr = (j) => (j.max_err_vs_jacobi_ref != null ? j.max_err_vs_jacobi_ref : Infinity);
+
+        list.sort((a, b) => {
+          switch (f.sort) {
+            case 'id_desc': return b.id - a.id;
+            case 'median_asc': return getTime(a) - getTime(b);
+            case 'speedup_desc': return getSpeedup(b) - getSpeedup(a);
+            case 'err_asc': return getErr(a) - getErr(b);
+            default: return a.id - b.id;
+          }
+        });
+        return list;
+      }
+
+      function renderTable() {
+        const tbody = document.getElementById('jobs-tbody');
+        const list = getFilteredSortedJobs();
+        const metricsById = (state.summary && state.summary.jobs_by_id) || {};
+        document.getElementById('table-count-label').textContent = `Showing ${list.length} of ${state.jobs.length} jobs`;
+
+        if (!list.length) {
+          tbody.innerHTML = '<tr><td colspan="11" class="py-10 text-center text-slate-500">No jobs match the current filters.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = list.map((j) => {
+          const pct = Math.max(0, Math.min(100, Number(j.progress || 0)));
+          const barColor = {
+            completed: 'bg-emerald-500',
+            failed: 'bg-rose-500',
+            cancelled: 'bg-amber-500',
+            running: 'bg-sky-500',
+            queued: 'bg-slate-600',
+          }[j.status] || 'bg-slate-600';
+
+          const sm = metricsById[String(j.id)] || {};
+          const spLang = sm.speedup_vs_language_baseline;
+          const spPhase = sm.speedup_vs_phase_baseline;
+
+          const medianCell = j.median_seconds != null
+            ? `<div class="font-mono text-slate-100">${fmtSeconds(j.median_seconds)}</div>` +
+              (j.min_seconds != null ? `<div class="font-mono text-[10px] text-slate-500">min ${fmtSeconds(j.min_seconds)}</div>` : '')
+            : (j.elapsed_seconds != null
+              ? `<div class="font-mono text-slate-400 italic" title="Wall elapsed time">${fmtSeconds(j.elapsed_seconds)}</div>`
+              : '<span class="text-slate-600">—</span>');
+
+          const speedupCell = (spLang != null || spPhase != null)
+            ? `<div class="font-mono font-semibold ${spLang >= 1.05 ? 'text-emerald-300' : (spLang < 0.95 ? 'text-amber-300' : 'text-slate-200')}">${fmtSpeedup(spLang)}</div>` +
+              `<div class="font-mono text-[10px] text-slate-500">phase ${fmtSpeedup(spPhase)}</div>`
+            : '<span class="text-slate-600">—</span>';
+
+          const errColor = (v) => {
+            if (v == null) return 'text-slate-600';
+            if (v <= 1e-6) return 'text-emerald-400';
+            if (v <= 1e-3) return 'text-sky-300';
+            return 'text-amber-300';
+          };
+
+          const errCell = (j.max_err_vs_jacobi_ref != null || j.max_err_vs_exact_ref != null)
+            ? `<div class="font-mono text-[11px] ${errColor(j.max_err_vs_jacobi_ref)}">J: ${fmtSci(j.max_err_vs_jacobi_ref)}</div>` +
+              `<div class="font-mono text-[10px] ${errColor(j.max_err_vs_exact_ref)}">E: ${fmtSci(j.max_err_vs_exact_ref)}</div>`
+            : '<span class="text-slate-600">—</span>';
+
+          const canCancel = j.status === 'queued' || j.status === 'running';
+          const canRetry = j.status === 'failed' || j.status === 'cancelled';
+
+          return `
+            <tr class="hover:bg-slate-800/45 cursor-pointer transition-colors ${j.status === 'running' ? 'bg-sky-950/15' : ''}" data-row-id="${j.id}">
+              <td class="py-2.5 px-3 align-top">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono text-[11px] text-slate-500">#${j.id}</span>
+                  <span class="font-medium text-slate-100">${esc(j.label)}</span>
+                </div>
+                <div class="mt-1 flex items-center gap-1">
+                  ${langBadgeHtml(j.language)}
+                  ${phaseBadgeHtml(j.phase)}
+                </div>
+              </td>
+              <td class="py-2.5 px-3 align-top text-slate-300 font-mono text-[11px]">${esc(j.suite)}</td>
+              <td class="py-2.5 px-3 align-top max-w-[230px]">${flagsHtml(j.flags)}</td>
+              <td class="py-2.5 px-3 align-top">${statusBadgeHtml(j.status)}</td>
+              <td class="py-2.5 px-3 align-top">
+                <div class="flex items-center gap-2">
+                  <div class="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div class="h-full ${barColor} rounded-full transition-all duration-300" style="width: ${pct.toFixed(1)}%"></div>
+                  </div>
+                  <span class="font-mono text-[11px] text-slate-300 tabular-nums w-10 text-right">${pct.toFixed(0)}%</span>
+                </div>
+                <div class="mt-1 text-[10px] text-slate-400 truncate max-w-[180px]" title="${esc(j.progress_detail || '')}">${esc(j.progress_detail || '')}</div>
+              </td>
+              <td class="py-2.5 px-3 align-top text-right tabular-nums">${medianCell}</td>
+              <td class="py-2.5 px-3 align-top text-right font-mono text-slate-300 tabular-nums">${fmtStepSec(j.seconds_per_step)}</td>
+              <td class="py-2.5 px-3 align-top text-right tabular-nums">${speedupCell}</td>
+              <td class="py-2.5 px-3 align-top text-right font-mono text-slate-300 tabular-nums">${j.psi_iterations_total != null ? Number(j.psi_iterations_total).toLocaleString() : '—'}</td>
+              <td class="py-2.5 px-3 align-top text-right tabular-nums">${errCell}</td>
+              <td class="py-2.5 px-3 align-top text-right whitespace-nowrap">
+                <div class="inline-flex items-center gap-1">
+                  ${canCancel ? `<button type="button" data-action="cancel" data-id="${j.id}" class="px-2 py-1 rounded text-[11px] bg-rose-950/80 hover:bg-rose-800 text-rose-200 border border-rose-800/70">Cancel</button>` : ''}
+                  ${canRetry ? `<button type="button" data-action="retry" data-id="${j.id}" class="px-2 py-1 rounded text-[11px] bg-amber-950/80 hover:bg-amber-800 text-amber-200 border border-amber-800/70">Retry</button>` : ''}
+                  <button type="button" data-action="inspect" data-id="${j.id}" class="px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Inspect</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      // --- Inspect Drawer ---
+      async function openDrawer(jobId) {
+        state.inspectedJobId = jobId;
+        document.getElementById('inspect-backdrop').classList.remove('hidden');
+        document.getElementById('inspect-drawer').classList.remove('translate-x-full');
+        await refreshInspectedJob(jobId);
+      }
+
+      function closeDrawer() {
+        state.inspectedJobId = null;
+        document.getElementById('inspect-backdrop').classList.add('hidden');
+        document.getElementById('inspect-drawer').classList.add('translate-x-full');
+      }
+
+      async function refreshInspectedJob(jobId) {
+        try {
+          const job = await apiFetch(`/api/jobs/${jobId}`);
+          if (state.inspectedJobId !== jobId) return;
+          renderDrawerContent(job);
+        } catch (err) {
+          console.error('Failed to load job details:', err);
+        }
+      }
+
+      function renderDrawerContent(j) {
+        document.getElementById('drawer-job-id').textContent = `#${j.id}`;
+        document.getElementById('drawer-job-label').textContent = j.label;
+        document.getElementById('drawer-status-pill').innerHTML = statusBadgeHtml(j.status);
+        document.getElementById('drawer-subtitle').textContent =
+          `Suite: ${j.suite} • Language: ${j.language} • Phase: ${j.phase}`;
+
+        const canCancel = j.status === 'queued' || j.status === 'running';
+        const canRetry = j.status === 'failed' || j.status === 'cancelled';
+        document.getElementById('drawer-actions').innerHTML = `
+          ${canCancel ? `<button type="button" data-action="cancel" data-id="${j.id}" class="px-2.5 py-1 rounded-md text-xs bg-rose-600 hover:bg-rose-500 text-white font-medium">Cancel</button>` : ''}
+          ${canRetry ? `<button type="button" data-action="retry" data-id="${j.id}" class="px-2.5 py-1 rounded-md text-xs bg-amber-600 hover:bg-amber-500 text-white font-medium">Retry</button>` : ''}
+        `;
+
+        const sm = (state.summary && state.summary.jobs_by_id && state.summary.jobs_by_id[String(j.id)]) || {};
+        const cmdStr = (j.command || []).join(' ');
+
+        document.getElementById('drawer-body').innerHTML = `
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase">Median Time</div>
+              <div class="font-mono text-sm text-white mt-0.5">${fmtSeconds(j.median_seconds)}</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase">Min / Wall Elapsed</div>
+              <div class="font-mono text-sm text-slate-200 mt-0.5">${fmtSeconds(j.min_seconds)} / ${fmtSeconds(j.elapsed_seconds)}</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase">Speedup (Lang / Phase)</div>
+              <div class="font-mono text-sm text-emerald-300 mt-0.5">${fmtSpeedup(sm.speedup_vs_language_baseline)} / ${fmtSpeedup(sm.speedup_vs_phase_baseline)}</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase">Seconds / Step</div>
+              <div class="font-mono text-sm text-slate-200 mt-0.5">${fmtStepSec(j.seconds_per_step)}</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase">Psi Iterations</div>
+              <div class="font-mono text-sm text-slate-200 mt-0.5">${j.psi_iterations_total != null ? Number(j.psi_iterations_total).toLocaleString() : '—'}</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase">Exit Code</div>
+              <div class="font-mono text-sm ${j.exit_code === 0 ? 'text-emerald-400' : (j.exit_code != null ? 'text-rose-400' : 'text-slate-400')} mt-0.5">${j.exit_code ?? '—'}</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase">Max Err vs Jacobi</div>
+              <div class="font-mono text-sm text-slate-200 mt-0.5">${fmtSci(j.max_err_vs_jacobi_ref)}</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase">Max Err vs Exact</div>
+              <div class="font-mono text-sm text-slate-200 mt-0.5">${fmtSci(j.max_err_vs_exact_ref)}</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase">Poisson Residual</div>
+              <div class="font-mono text-sm text-slate-200 mt-0.5">${fmtSci(j.final_poisson_residual)}</div>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Progress &amp; Timestamps</div>
+            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-1 font-mono text-[11px] text-slate-300">
+              <div>Detail: <span class="text-sky-300">${esc(j.progress_detail || '—')}</span> (${Number(j.progress || 0).toFixed(1)}%)</div>
+              <div>Created: ${esc(j.created_at || '—')}</div>
+              <div>Started: ${esc(j.started_at || '—')}</div>
+              <div>Finished: ${esc(j.finished_at || '—')}</div>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Flags</div>
+            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800">${flagsHtml(j.flags)}</div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Command &amp; Environment</div>
+            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+              <pre class="font-mono text-[11px] text-sky-200 whitespace-pre-wrap break-all">${esc(cmdStr)}</pre>
+              <div class="text-[11px] text-slate-400 font-mono">workdir: ${esc(j.workdir || '—')}</div>
+              ${j.env && Object.keys(j.env).length ? `<div class="text-[11px] text-slate-400 font-mono">env: ${esc(JSON.stringify(j.env))}</div>` : ''}
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Parsed Metrics JSON (@@RESULT)</div>
+            <pre class="p-3 rounded-lg bg-slate-900 border border-slate-800 font-mono text-[11px] text-emerald-300 overflow-x-auto max-h-60">${j.metrics ? esc(JSON.stringify(j.metrics, null, 2)) : '<span class="text-slate-500">No @@RESULT JSON emitted yet.</span>'}</pre>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Stdout Tail</div>
+            <pre class="p-3 rounded-lg bg-black/70 border border-slate-800 font-mono text-[11px] text-slate-200 overflow-x-auto max-h-64 whitespace-pre-wrap break-words">${j.stdout_tail ? esc(j.stdout_tail) : '<span class="text-slate-600">(empty)</span>'}</pre>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Stderr Tail</div>
+            <pre class="p-3 rounded-lg bg-black/70 border ${j.stderr_tail ? 'border-rose-800/70 text-rose-200' : 'border-slate-800 text-slate-400'} font-mono text-[11px] overflow-x-auto max-h-64 whitespace-pre-wrap break-words">${j.stderr_tail ? esc(j.stderr_tail) : '<span class="text-slate-600">(empty)</span>'}</pre>
+          </div>
+        `;
+      }
+
+      // --- Actions ---
+      async function cancelJob(jobId) {
+        try {
+          await apiFetch(`/api/jobs/${jobId}/cancel`, { method: 'POST' });
+          showToast(`Cancelled job #${jobId}`, 'info');
+          scheduleSummarySync();
+        } catch (err) {
+          showToast(`Cancel failed: ${err.message}`, 'error');
+        }
+      }
+
+      async function retryJob(jobId) {
+        try {
+          await apiFetch(`/api/jobs/${jobId}/retry`, { method: 'POST' });
+          showToast(`Requeued job #${jobId}`, 'success');
+          scheduleSummarySync();
+        } catch (err) {
+          showToast(`Retry failed: ${err.message}`, 'error');
+        }
+      }
+
+      function parseCommandInput(raw) {
+        const trimmed = raw.trim();
+        if (trimmed.startsWith('[')) {
+          const parsed = JSON.parse(trimmed);
+          if (!Array.isArray(parsed) || !parsed.length) throw new Error('Command JSON array must be non-empty');
+          return parsed.map(String);
+        }
+        // Simple shell-like tokenizer handling single & double quotes
+        const tokens = [];
+        let cur = '';
+        let quote = null;
+        for (let i = 0; i < trimmed.length; i++) {
+          const ch = trimmed[i];
+          if (quote) {
+            if (ch === quote) { quote = null; }
+            else if (ch === '\\' && quote === '"' && i + 1 < trimmed.length) { cur += trimmed[++i]; }
+            else { cur += ch; }
+          } else if (ch === '"' || ch === "'") {
+            quote = ch;
+          } else if (/\s/.test(ch)) {
+            if (cur.length) { tokens.push(cur); cur = ''; }
+          } else {
+            cur += ch;
+          }
+        }
+        if (quote) throw new Error('Unclosed quote in command string');
+        if (cur.length) tokens.push(cur);
+        if (!tokens.length) throw new Error('Command cannot be empty');
+        return tokens;
+      }
+
+      // --- SSE + Fallback Polling ---
+      function setSseStatus(connected) {
+        state.sseConnected = connected;
+        const dot = document.getElementById('sse-dot');
+        const lbl = document.getElementById('sse-label');
+        if (connected) {
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+          lbl.textContent = 'SSE Live';
+          if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+        } else {
+          dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+          lbl.textContent = 'Polling Fallback';
+          if (!state.pollTimer) {
+            state.pollTimer = setInterval(fetchAll, 1500);
+          }
+        }
+      }
+
+      function connectSSE() {
+        if (typeof EventSource === 'undefined') {
+          setSseStatus(false);
+          return;
+        }
+        const es = new EventSource('/api/events');
+        es.addEventListener('connected', () => {
+          setSseStatus(true);
+          fetchAll();
+        });
+        es.addEventListener('heartbeat', () => {
+          setSseStatus(true);
+        });
+        es.addEventListener('job_progress', (ev) => {
+          try {
+            const data = JSON.parse(ev.data);
+            if (data.job) {
+              upsertJobInPlace(data.job);
+            } else if (data.job_id && state.jobsMap.has(data.job_id)) {
+              const cur = state.jobsMap.get(data.job_id);
+              upsertJobInPlace({ ...cur, progress: data.progress, progress_detail: data.progress_detail });
+            }
+            renderKPIs();
+            renderActiveJobs();
+            renderTable();
+            if (state.inspectedJobId === data.job_id) {
+              refreshInspectedJob(data.job_id);
+            }
+          } catch (_) {}
+        });
+
+        const lifecycleEvents = [
+          'job_enqueued', 'job_started', 'job_result',
+          'job_completed', 'job_failed', 'job_cancelled',
+          'job_retried', 'queue_cleared'
+        ];
+        for (const name of lifecycleEvents) {
+          es.addEventListener(name, (ev) => {
+            try {
+              const data = JSON.parse(ev.data);
+              if (data.job) {
+                upsertJobInPlace(data.job);
+                renderKPIs();
+                renderActiveJobs();
+                renderTable();
+              }
+            } catch (_) {}
+            scheduleSummarySync();
+          });
+        }
+
+        es.onerror = () => {
+          setSseStatus(false);
+        };
+      }
+
+      // --- Event Wiring ---
+      document.getElementById('refresh-btn').addEventListener('click', () => {
+        fetchAll();
+        showToast('Refreshed queue & summary', 'info');
+      });
+
+      document.getElementById('toggle-submit-btn').addEventListener('click', () => {
+        document.getElementById('submit-panel').classList.toggle('hidden');
+      });
+      document.getElementById('close-submit-btn').addEventListener('click', () => {
+        document.getElementById('submit-panel').classList.add('hidden');
+      });
+
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const form = document.getElementById('submit-job-form');
+          if (btn.dataset.preset === 'uv') {
+            form.label.value = `P_uv_probe_${Date.now() % 10000}`;
+            form.suite.value = 'custom';
+            form.language.value = 'python';
+            form.phase.value = 'standard';
+            form.command.value = JSON.stringify([
+              'uv', 'run', '--no-sync', 'python', '-c',
+              'import json,time; [print("@@PROGRESS " + json.dumps({"pct": i*25, "current": i, "total": 4, "msg": f"step {i}/4"}), flush=True) or time.sleep(0.2) for i in range(1,5)]; print("@@RESULT " + json.dumps({"median_seconds": 0.123, "min_seconds": 0.12, "seconds_per_step": 0.00615, "psi_iterations_total": 420, "max_err_vs_jacobi_ref": 1.2e-7, "max_err_vs_exact_ref": 4.5e-5}), flush=True)'
+            ]);
+            form.flags.value = '{"probe": 1}';
+          } else {
+            form.label.value = `F_shell_demo_${Date.now() % 10000}`;
+            form.suite.value = 'custom';
+            form.language.value = 'fortran';
+            form.phase.value = 'standard';
+            form.command.value = JSON.stringify([
+              '/bin/sh', '-c',
+              'echo \'@@PROGRESS {"pct": 50, "current": 1, "total": 2, "msg": "halfway"}\'; sleep 0.3; echo \'@@RESULT {"median_seconds": 0.085, "min_seconds": 0.082, "seconds_per_step": 0.00425, "psi_iterations_total": 400}\''
+            ]);
+            form.flags.value = '{"O3": 1}';
+          }
+        });
+      });
+
+      document.getElementById('submit-job-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const form = ev.target;
+        const errEl = document.getElementById('submit-error');
+        errEl.textContent = '';
+        try {
+          const command = parseCommandInput(form.command.value);
+          const flags = JSON.parse(form.flags.value || '{}');
+          const env = JSON.parse(form.env.value || '{}');
+          const payload = {
+            label: form.label.value.trim(),
+            suite: form.suite.value.trim() || 'custom',
+            language: form.language.value,
+            phase: form.phase.value,
+            command,
+            flags,
+            env,
+            workdir: form.workdir.value.trim() || null,
+          };
+          const created = await apiFetch('/api/jobs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          showToast(`Enqueued #${created.id} (${created.label})`, 'success');
+          form.label.value = '';
+          scheduleSummarySync();
+        } catch (err) {
+          errEl.textContent = err.message;
+        }
+      });
+
+      document.getElementById('clear-queue-btn').addEventListener('click', async () => {
+        if (!confirm('Clear ALL jobs from the queue and cancel any active job?')) return;
+        try {
+          const res = await apiFetch('/api/jobs?confirm=true', { method: 'DELETE' });
+          showToast(`Cleared ${res.deleted} jobs`, 'info');
+          closeDrawer();
+          fetchAll();
+        } catch (err) {
+          showToast(`Clear failed: ${err.message}`, 'error');
+        }
+      });
+
+      // Filter listeners
+      document.querySelectorAll('.filter-lang').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.filters.language = btn.dataset.lang;
+          document.querySelectorAll('.filter-lang').forEach((b) => {
+            b.className = b === btn
+              ? 'filter-lang px-2.5 py-1 rounded-md text-xs font-medium bg-sky-600 text-white'
+              : 'filter-lang px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white';
+          });
+          renderTable();
+        });
+      });
+
+      document.querySelectorAll('.filter-phase').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.filters.phase = btn.dataset.phase;
+          document.querySelectorAll('.filter-phase').forEach((b) => {
+            b.className = b === btn
+              ? 'filter-phase px-2.5 py-1 rounded-md text-xs font-medium bg-sky-600 text-white'
+              : 'filter-phase px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white';
+          });
+          renderTable();
+        });
+      });
+
+      document.getElementById('status-filter').addEventListener('change', (e) => { state.filters.status = e.target.value; renderTable(); });
+      document.getElementById('suite-filter').addEventListener('change', (e) => { state.filters.suite = e.target.value; renderTable(); });
+      document.getElementById('search-input').addEventListener('input', (e) => { state.filters.search = e.target.value; renderTable(); });
+      document.getElementById('sort-select').addEventListener('change', (e) => { state.filters.sort = e.target.value; renderTable(); });
+
+      // Delegated clicks for table rows, active banner, and drawer buttons
+      document.addEventListener('click', (e) => {
+        const actionBtn = e.target.closest('[data-action]');
+        if (actionBtn) {
+          e.stopPropagation();
+          const id = Number(actionBtn.dataset.id);
+          const action = actionBtn.dataset.action;
+          if (action === 'inspect') openDrawer(id);
+          else if (action === 'cancel') cancelJob(id);
+          else if (action === 'retry') retryJob(id);
+          return;
+        }
+        const row = e.target.closest('tr[data-row-id]');
+        if (row) {
+          openDrawer(Number(row.dataset.rowId));
+        }
+      });
+
+      document.getElementById('close-drawer-btn').addEventListener('click', closeDrawer);
+      document.getElementById('inspect-backdrop').addEventListener('click', closeDrawer);
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+
+      // Tick live elapsed timers every 250ms
+      setInterval(() => {
+        document.querySelectorAll('[data-live-elapsed]').forEach((el) => {
+          el.textContent = fmtElapsedSince(el.dataset.liveElapsed);
+        });
+      }, 250);
+
+      // Boot
+      fetchAll();
+      connectSSE();
+    })();
+  </script>
+</body>
+</html>

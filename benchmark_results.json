@@ -1,0 +1,47 @@
+{
+  "platform": "macOS-26.5.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "shape": [
+    201,
+    401
+  ],
+  "steps": 20,
+  "psi_iterations_per_step": 100,
+  "repeats": 7,
+  "numba_threads": 2,
+  "winner": "numba",
+  "results": [
+    {
+      "backend": "numba",
+      "median_seconds": 0.06599266699777218,
+      "seconds_per_step": 0.0032996333498886087,
+      "compile_and_first_run_seconds": 0.18263770900011878,
+      "max_absolute_error": 0.0,
+      "max_error_relative_to_psi_scale": 0.0
+    },
+    {
+      "backend": "mlx",
+      "median_seconds": 0.24924595799893723,
+      "seconds_per_step": 0.01246229789994686,
+      "compile_and_first_run_seconds": 1.1704107500008831,
+      "max_absolute_error": 0.023800334608608864,
+      "max_error_relative_to_psi_scale": 0.00011069923073771564
+    },
+    {
+      "backend": "jax",
+      "median_seconds": 0.41037437499835505,
+      "seconds_per_step": 0.02051871874991775,
+      "compile_and_first_run_seconds": 0.7249505420004425,
+      "max_absolute_error": 2.842170943040401e-14,
+      "max_error_relative_to_psi_scale": 1.321939973507163e-16
+    },
+    {
+      "backend": "numpy",
+      "median_seconds": 0.5089950829969894,
+      "seconds_per_step": 0.025449754149849468,
+      "compile_and_first_run_seconds": 0.5139125419991615,
+      "max_absolute_error": 0.0,
+      "max_error_relative_to_psi_scale": 0.0
+    }
+  ]
+}
